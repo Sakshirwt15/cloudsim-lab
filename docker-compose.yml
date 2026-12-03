@@ -1,0 +1,73 @@
+x-app-env: &app-env
+  AWS_REGION: ${AWS_REGION:-us-east-1}
+  AWS_ENDPOINT_URL: ${AWS_ENDPOINT_URL-http://localstack:4566}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-test}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-test}
+  DYNAMODB_TABLE: ${DYNAMODB_TABLE:-cloudsim-jobs}
+  S3_BUCKET: ${S3_BUCKET:-cloudsim-logs}
+  REDIS_URL: redis://redis:6379/0
+  AUTO_CREATE_RESOURCES: ${AUTO_CREATE_RESOURCES:-true}
+  SIM_SPEED: ${SIM_SPEED:-1.0}
+  FAILURE_RATE: ${FAILURE_RATE:-0.1}
+
+services:
+  localstack:
+    # Pinned: newer LocalStack images require an auth token.
+    image: localstack/localstack:3.8.1
+    environment:
+      SERVICES: s3,dynamodb
+    ports:
+      - "4566:4566"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:4566/_localstack/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    environment: *app-env
+    ports:
+      - "5000:5000"
+    depends_on:
+      redis:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+        required: false
+
+  worker:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    environment: *app-env
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started
+      localstack:
+        condition: service_healthy
+        required: false
+    # Scale with: docker compose up -d --scale worker=3
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "8081:80"
+    depends_on:
+      - api

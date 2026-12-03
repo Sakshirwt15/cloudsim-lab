@@ -1,0 +1,18 @@
+# Local/minikube config: points at LocalStack inside the cluster (fake AWS, dummy creds).
+# For real AWS see k8s/optional/secret-real-aws.example.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cloudsim-config
+  namespace: cloudsim
+data:
+  AWS_REGION: "us-east-1"
+  AWS_ENDPOINT_URL: "http://localstack:4566"
+  AWS_ACCESS_KEY_ID: "test"
+  AWS_SECRET_ACCESS_KEY: "test"
+  DYNAMODB_TABLE: "cloudsim-jobs"
+  S3_BUCKET: "cloudsim-logs"
+  REDIS_URL: "redis://redis:6379/0"
+  AUTO_CREATE_RESOURCES: "true"
+  SIM_SPEED: "1.0"
+  FAILURE_RATE: "0.1"

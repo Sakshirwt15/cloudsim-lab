@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CloudSim Lab</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js"></script>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8;
+            --ok:#4ade80; --err:#f87171; --run:#fbbf24; --queue:#94a3b8; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
+    header { padding:16px 24px; border-bottom:1px solid #334155; }
+    header h1 { margin:0; font-size:20px; } header span { color:var(--muted); font-size:13px; }
+    main { max-width:1100px; margin:0 auto; padding:24px; display:grid; gap:20px; }
+    .card { background:var(--card); border-radius:10px; padding:16px; }
+    .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:12px; }
+    .stat b { display:block; font-size:26px; } .stat small { color:var(--muted); }
+    form { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
+    label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:4px; }
+    input, select { background:#0f172a; color:var(--text); border:1px solid #334155; border-radius:6px; padding:8px; min-width:120px; }
+    button { background:var(--accent); color:#04243a; border:0; border-radius:6px; padding:9px 16px; font-weight:600; cursor:pointer; }
+    button:disabled { opacity:.5; }
+    table { width:100%; border-collapse:collapse; font-size:14px; }
+    th, td { text-align:left; padding:8px; border-bottom:1px solid #334155; }
+    tr.row { cursor:pointer; } tr.row:hover { background:#273449; }
+    .badge { padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; color:#0f172a; }
+    .COMPLETED{background:var(--ok)} .FAILED{background:var(--err)} .RUNNING{background:var(--run)} .QUEUED{background:var(--queue)}
+    pre { background:#0b1220; padding:12px; border-radius:8px; overflow:auto; font-size:12px; max-height:280px; }
+    .err { color:var(--err); }
+    .table-wrap { overflow-x:auto; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useCallback } = React;
+
+    async function api(path, options) {
+      const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    function Stats({ stats }) {
+      if (!stats) return null;
+      return (
+        <div className="stats">
+          <div className="card stat"><b>{stats.total}</b><small>Total jobs</small></div>
+          {Object.entries(stats.by_status).map(([k, v]) => (
+            <div className="card stat" key={k}><b>{v}</b><small>{k}</small></div>
+          ))}
+          <div className="card stat"><b>{stats.queue_length}</b><small>In Redis queue</small></div>
+        </div>
+      );
+    }
+
+    function SubmitForm({ onSubmitted }) {
+      const [type, setType] = useState("vm_start");
+      const [count, setCount] = useState(2);
+      const [itype, setItype] = useState("t3.micro");
+      const [requests, setRequests] = useState(2000);
+      const [concurrency, setConcurrency] = useState(20);
+      const [records, setRecords] = useState(10000);
+      const [busy, setBusy] = useState(false);
+      const [error, setError] = useState("");
+
+      async function submit(e) {
+        e.preventDefault();
+        const params = type === "vm_start" ? { count: +count, instance_type: itype }
+          : type === "load_test" ? { requests: +requests, concurrency: +concurrency }
+          : { records: +records };
+        setBusy(true); setError("");
+        try { await api("/api/jobs", { method: "POST", body: JSON.stringify({ type, params }) }); onSubmitted(); }
+        catch (err) { setError(err.message); }
+        finally { setBusy(false); }
+      }
+
+      return (
+        <form className="card" onSubmit={submit}>
+          <label>Job type
+            <select value={type} onChange={e => setType(e.target.value)}>
+              <option value="vm_start">VM start</option>
+              <option value="load_test">Load test</option>
+              <option value="data_processing">Data processing</option>
+            </select>
+          </label>
+          {type === "vm_start" && <>
+            <label>Count <input type="number" value={count} onChange={e => setCount(e.target.value)} /></label>
+            <label>Instance type
+              <select value={itype} onChange={e => setItype(e.target.value)}>
+                {["t3.micro", "t3.small", "t3.medium", "m5.large"].map(t => <option key={t}>{t}</option>)}
+              </select>
+            </label></>}
+          {type === "load_test" && <>
+            <label>Requests <input type="number" value={requests} onChange={e => setRequests(e.target.value)} /></label>
+            <label>Concurrency <input type="number" value={concurrency} onChange={e => setConcurrency(e.target.value)} /></label></>}
+          {type === "data_processing" &&
+            <label>Records <input type="number" value={records} onChange={e => setRecords(e.target.value)} /></label>}
+          <button disabled={busy}>{busy ? "Submitting..." : "Submit job"}</button>
+          {error && <span className="err">{error}</span>}
+        </form>
+      );
+    }
+
+    function JobDetail({ job }) {
+      const [logs, setLogs] = useState(null);
+      useEffect(() => {
+        setLogs(null);
+        if (job.status === "COMPLETED" || job.status === "FAILED") {
+          api(`/api/jobs/${job.job_id}/logs`).then(setLogs).catch(() => setLogs({ lines: [] }));
+        }
+      }, [job.job_id, job.status]);
+      return (
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Job {job.job_id.slice(0, 8)} <span className={`badge ${job.status}`}>{job.status}</span></h3>
+          <pre>{JSON.stringify({ params: job.params, result: job.result, error: job.error, log_summary: job.log_summary }, null, 2)}</pre>
+          <h4>Logs (from S3)</h4>
+          <pre>{logs ? logs.lines.map(l => `${l.ts}  ${l.level.padEnd(5)} ${l.msg}`).join("\n") || "(no logs)" : "Waiting for job to finish..."}</pre>
+        </div>
+      );
+    }
+
+    function App() {
+      const [jobs, setJobs] = useState([]);
+      const [stats, setStats] = useState(null);
+      const [selected, setSelected] = useState(null);
+      const [error, setError] = useState("");
+
+      const refresh = useCallback(async () => {
+        try {
+          const [j, s] = await Promise.all([api("/api/jobs?limit=25"), api("/api/stats")]);
+          setJobs(j.jobs); setStats(s); setError("");
+        } catch (e) { setError(e.message); }
+      }, []);
+
+      useEffect(() => { refresh(); const t = setInterval(refresh, 2000); return () => clearInterval(t); }, [refresh]);
+      const current = jobs.find(j => j.job_id === selected);
+
+      return (
+        <>
+          <header><h1>CloudSim Lab <span>- mini cloud job simulation platform</span></h1></header>
+          <main>
+            {error && <div className="card err">API error: {error}</div>}
+            <Stats stats={stats} />
+            <SubmitForm onSubmitted={refresh} />
+            <div className="card table-wrap">
+              <table>
+                <thead><tr><th>ID</th><th>Type</th><th>Status</th><th>Created</th></tr></thead>
+                <tbody>
+                  {jobs.map(j => (
+                    <tr className="row" key={j.job_id} onClick={() => setSelected(j.job_id)}>
+                      <td>{j.job_id.slice(0, 8)}</td><td>{j.type}</td>
+                      <td><span className={`badge ${j.status}`}>{j.status}</span></td><td>{j.created_at}</td>
+                    </tr>
+                  ))}
+                  {jobs.length === 0 && <tr><td colSpan="4">No jobs yet. Submit one above.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            {current && <JobDetail job={current} />}
+          </main>
+        </>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>

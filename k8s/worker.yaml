@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: cloudsim
+spec:
+  replicas: 2   # scale with: kubectl -n cloudsim scale deployment/worker --replicas=5
+  selector:
+    matchLabels: { app: worker }
+  template:
+    metadata:
+      labels: { app: worker }
+    spec:
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30   # lets the worker finish its current job on SIGTERM
+      containers:
+        - name: worker
+          image: cloudsim-worker:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: { name: cloudsim-config }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }

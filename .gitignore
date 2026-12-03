@@ -1,0 +1,7 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+*.zip
+.DS_Store
+secret-real-aws.yaml
